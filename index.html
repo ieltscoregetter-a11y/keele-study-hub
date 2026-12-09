@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Keele Study Hub · Elnur's workspace</title>
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<div class="layout">
+<aside class="sidebar">
+  <a class="brand" href="#overview"><span class="monogram">K</span> <span>Keele Study Hub</span></a>
+  <nav class="top-nav" aria-label="Workspace">
+    <a href="#overview"><span aria-hidden="true">⌂</span> Overview</a>
+    <a href="#library"><span aria-hidden="true">▤</span> My Library</a>
+    <a href="#notes"><span aria-hidden="true">✎</span> My Notes</a>
+    <a href="#assignments"><span aria-hidden="true">▣</span> Assignments</a>
+  </nav>
+  <p class="nav-label">Modules</p>
+  <nav id="module-links" aria-label="Modules"></nav>
+  <div class="profile"><span class="avatar">EN</span><div><strong>Elnur Nazaraliyev</strong><small>Personal study workspace</small></div></div>
+</aside>
+<main>
+  <header class="main-header"><div><p class="eyebrow">Keele University · Master's study</p><h1 id="view-title">My Study Workspace</h1></div><button class="primary" id="add-pdf" type="button">＋ Add PDF</button></header>
+  <div id="content"></div>
+</main>
+</div>
+<dialog id="upload-dialog">
+  <form id="upload-form">
+    <header><h2>Add a PDF</h2><button class="close" type="button" id="close-upload" aria-label="Close">×</button></header>
+    <label>Module<select id="upload-module" required></select></label>
+    <label>Reading title <span>(optional)</span><input name="title" maxlength="160" placeholder="Use the filename if left blank"></label>
+    <label>Week or topic <span>(optional)</span><input name="topic" maxlength="80" placeholder="e.g. Week 4 · Organisational culture"></label>
+    <label>PDF file<input name="pdf" type="file" accept="application/pdf,.pdf" required></label>
+    <button class="primary" type="submit">Save to module</button>
+    <p class="hint" id="upload-status" role="status"></p>
+  </form>
+</dialog>
+<p id="notice" class="toast" role="status" hidden></p>
+</body></html>
