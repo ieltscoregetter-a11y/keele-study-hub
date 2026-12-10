@@ -51,11 +51,66 @@ function notify(message) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { $("notice").hidden = true; }, 3100);
 }
-function readingList(items) {
-  if (!items.length) return '<p class="hint">No PDFs for this module yet. Use Add PDF to attach a reading.</p>';
-  return '<div class="doc-list">' + items.map(doc => `<div class="doc-row"><div>
-    <strong>${escape(doc.title)}</strong><p class="hint">${escape(doc.topic || modules[doc.module])}</p>
-    </div><a class="secondary" href="#read/${encodeURIComponent(doc.id)}">Open reading</a></div>`).join("") + '</div>';
+function readingList(items, groupByWeek = false) {
+  if (!items.length) {
+    return '<p class="hint">No PDFs for this module yet. Use Add PDF to attach a reading.</p>';
+  }
+
+  if (!groupByWeek) return readingRows(items);
+
+  const weeks = new Map();
+  const other = [];
+
+  for (const doc of items) {
+    const match = doc.topic?.trim().match(/^week\s*([0-9]+)\b/i);
+
+    if (!match) {
+      other.push(doc);
+      continue;
+    }
+
+    const week = Number(match[1]);
+    if (!weeks.has(week)) weeks.set(week, []);
+    weeks.get(week).push(doc);
+  }
+
+  const sections = [...weeks]
+    .sort(([a], [b]) => a - b)
+    .map(([week, readings]) => ({
+      heading: `Week ${week}`,
+      readings
+    }));
+
+  if (other.length) {
+    sections.push({ heading: "Other readings", readings: other });
+  }
+
+  return sections.map(({ heading, readings }) => `
+    <section class="reading-week">
+      <h3>${heading}</h3>
+      ${readingRows(readings, heading)}
+    </section>
+  `).join("");
+}
+
+function readingRows(items, heading = "") {
+  const rows = items.map(doc => {
+    const detail = doc.topic || modules[doc.module];
+    const showDetail = detail && detail.toLowerCase() !== heading.toLowerCase();
+
+    return `
+      <div class="doc-row">
+        <div>
+          <strong>${escape(doc.title)}</strong>
+          ${showDetail ? `<p class="hint">${escape(detail)}</p>` : ""}
+        </div>
+        <a class="secondary" href="#read/${encodeURIComponent(doc.id)}">Open PDF</a>
+      </div>
+    `;
+  });
+
+  return '<div class="doc-list">' + rows.join("") + '</div>';
+}
 }
 function assignmentForm(index, type) {
   const values = data[type]?.[index] || {};
@@ -112,7 +167,7 @@ function render() {
     html = '<div class="tabs" aria-label="Module sections">' + tabs.map((label,i) =>
       `<button type="button" data-tab="${i}" aria-pressed="${i === tabIndex}">${label}</button>`).join("") + '</div>';
     html += tabIndex === 0 ? '<section class="panel"><h2>Module readings</h2>' +
-      readingList(docs.filter(doc => doc.module === moduleIndex)) + '</section>'
+      readingList(docs.filter(doc => doc.module === moduleIndex), true) + '</section>'
       : assignmentForm(moduleIndex, tabIndex === 1 ? "formative" : "summative");
   } else if (route === "library") {
     title = "My Library";
