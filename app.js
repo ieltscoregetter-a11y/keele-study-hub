@@ -243,7 +243,14 @@ function render() {
       : assignmentForm(moduleIndex, tabIndex === 1 ? "formative" : "summative");
   } else if (route === "library") {
     title = "My Library";
-    html = '<section class="panel"><h2>All PDFs</h2>' + readingList(docs) + '</section>';
+       html = modules.map((name, index) => {
+      const readings = docs.filter(doc => doc.module === index);
+      return `
+        <details class="panel section-gap"${readings.length ? " open" : ""}>
+          <summary><strong>${escape(name)}</strong> · ${readings.length} PDF</summary>
+          ${readingList(readings, true)}
+        </details>`;
+    }).join("");
   } else if (route === "notes") {
     title = "My Notes";
     const noted = [sample, ...docs].filter(doc => data.notes?.[doc.id]?.text?.trim());
