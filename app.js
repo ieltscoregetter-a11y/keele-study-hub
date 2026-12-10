@@ -1,3 +1,4 @@
+
 "use strict";
 
 const modules = [
@@ -13,7 +14,25 @@ const modules = [
   "Dissertation – Main Research Project"
 ];
 
-const tabs = ["Readings & Notes", "Formative", "Summative"];
+const tabs = [
+  "Readings & Notes",
+  "Formative",
+  "Summative",
+  "My Learning Journal"
+];
+
+const assignmentFields = [
+  [
+    { key: "task", label: "Formative assignment" },
+    { key: "feedback", label: "Formative feedback" }
+  ],
+  [
+    { key: "task", label: "Summative assignment" },
+    { key: "feedback", label: "Summative feedback" },
+    { key: "grade", label: "Summative grade", short: true }
+  ]
+];
+
 const sample = {
   id: "sample",
   module: 0,
@@ -22,46 +41,56 @@ const sample = {
 };
 
 const $ = id => document.getElementById(id);
-const escape = value => String(value ?? "").replace(/[&<>"']/g, character =>
-  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]
-);
+
+const escape = value =>
+  String(value ?? "").replace(/[&<>"']/g, character =>
+    ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;"
+    })[character]
+  );
 
 let docs = [];
-let assessmentFiles = [];
 let data = {};
 let moduleIndex = 0;
 let tabIndex = 0;
 let currentUrl = "";
 let toastTimer;
-let wordPreviewLibrary;
 
 try {
   data = JSON.parse(localStorage.getItem("keele-study-data")) || {};
 } catch {}
 
 const database = new Promise((resolve, reject) => {
-  const request = indexedDB.open("keele-study-pdfs", 1);
-  request.onupgradeneeded = () => {
-    request.result.createObjectStore("pdfs", { keyPath: "id" });
-  };
-  request.onsuccess = () => resolve(request.result);
-  request.onerror = () => reject(request.error);
+  try {
+    const request = indexedDB.open("keele-study-pdfs", 1);
+
+    request.onupgradeneeded = () =>
+      request.result.createObjectStore("pdfs", {
+        keyPath: "id"
+      });
+
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  } catch (error) {
+    reject(error);
+  }
 });
 
 function pdfStore(mode, operation) {
-  return database.then(db => new Promise((resolve, reject) => {
-    const transaction = db.transaction("pdfs", mode);
-    const request = operation(transaction.objectStore("pdfs"));
-    transaction.oncomplete = () => resolve(request.result);
-    transaction.onabort = transaction.onerror = () => reject(transaction.error || request.error);
-  }));
-}
+  return database.then(db =>
+    new Promise((resolve, reject) => {
+      const transaction = db.transaction("pdfs", mode);
+      const request = operation(transaction.objectStore("pdfs"));
 
-function notify(message) {
-  $("notice").textContent = message;
-  $("notice").hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { $("notice").hidden = true; }, 3100);
+      transaction.oncomplete = () => resolve(request.result);
+      transaction.onabort = transaction.onerror = () =>
+        reject(transaction.error || request.error);
+    })
+  );
 }
 
 function save() {
@@ -69,273 +98,385 @@ function save() {
     localStorage.setItem("keele-study-data", JSON.stringify(data));
     notify("Saved in this browser.");
   } catch {
-    notify("Couldn't save. Browser storage may be blocked or full.");
+    notify("Couldn't save. Your browser storage might be blocked or full.");
   }
 }
 
-function releasePreview() {
-  if (currentUrl) URL.revokeObjectURL(currentUrl);
-  currentUrl = "";
+function notify(message) {
+  $("notice").textContent = message;
+  $("notice").hidden = false;
+
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    $("notice").hidden = true;
+  }, 3100);
 }
 
-function readingList(items) {
+function readingList(items, groupByWeek = false) {
   if (!items.length) {
     return '<p class="hint">No PDFs for this module yet. Use Add PDF to attach a reading.</p>';
   }
+
+  if (!groupByWeek) return readingRows(items);
 
   const weeks = new Map();
   const other = [];
 
   for (const doc of items) {
-    const match = (doc.topic || "").trim().match(/^week\s*(\d+)\b/i);
+    const match = doc.topic?.trim().match(/^week\s*([0-9]+)\b/i);
+
     if (!match) {
       other.push(doc);
       continue;
     }
+
     const week = Number(match[1]);
+
     if (!weeks.has(week)) weeks.set(week, []);
     weeks.get(week).push(doc);
   }
 
-  const groups = [...weeks]
+  const sections = [...weeks]
     .sort(([a], [b]) => a - b)
-    .map(([week, readings]) => ({ heading: `Week ${week}`, readings }));
+    .map(([week, readings]) => ({
+      heading: `Week ${week}`,
+      readings
+    }));
 
-  if (other.length) groups.push({ heading: "Other readings", readings: other });
+  if (other.length) {
+    sections.push({
+      heading: "Other readings",
+      readings: other
+    });
+  }
 
-  return groups.map(({ heading, readings }) => `
+  return sections.map(({ heading, readings }) => `
     <section class="reading-week">
       <h3>${heading}</h3>
-      <div class="doc-list">${readings.map(doc => `
-        <div class="doc-row">
-          <div>
-            <strong>${escape(doc.title)}</strong>
-            ${doc.topic && doc.topic.toLowerCase() !== heading.toLowerCase()
-              ? `<p class="hint">${escape(doc.topic)}</p>` : ""}
-          </div>
-          <a class="secondary" href="#read/${encodeURIComponent(doc.id)}">Open PDF</a>
-        </div>`).join("")}
+      ${readingRows(readings, heading)}
+    </section>
+  `).join("");
+}
+
+function readingRows(items, heading = "") {
+  const rows = items.map(doc => {
+    const detail = doc.topic || modules[doc.module];
+    const showDetail =
+      !heading || detail.toLowerCase() !== heading.toLowerCase();
+
+    return `
+      <div class="doc-row">
+        <div>
+          <strong>${escape(doc.title)}</strong>
+          ${showDetail
+            ? `<p class="hint">${escape(detail)}</p>`
+            : ""}
+        </div>
+        <a class="secondary" href="#read/${encodeURIComponent(doc.id)}">
+          Open PDF
+        </a>
       </div>
-    </section>`).join("");
+    `;
+  });
+
+  return '<div class="doc-list">' + rows.join("") + '</div>';
 }
 
 function assignmentForm(index, type) {
   const values = data[type]?.[index] || {};
-  const label = type === "formative" ? "Formative" : "Summative";
-  const files = assessmentFiles.filter(file =>
-    file.module === index && file.assessmentType === type
-  );
+  const fields = assignmentFields[type === "formative" ? 0 : 1];
 
   return `
     <form class="panel" id="assessment-form" data-type="${type}">
-      <h2>${label} assessment</h2>
-      <p class="hint">${escape(modules[index])} · Saved in this browser</p>
+      <h2>${type === "formative"
+        ? "Formative assessment"
+        : "Summative assessment"}</h2>
 
-      <label>${label} assignment
-        <textarea name="task" rows="12" style="font-weight:400;line-height:1.65">${escape(values.task)}</textarea>
-      </label>
+      <p class="hint">
+        ${escape(modules[index])} · Saved in this browser
+      </p>
 
-      <label>${label} feedback
-        <textarea name="feedback" rows="12" style="font-weight:400;line-height:1.65">${escape(values.feedback)}</textarea>
-      </label>
+      ${fields.map(field => `
+        <label>
+          ${field.label}
+          ${field.short
+            ? `<input name="${field.key}"
+                value="${escape(values[field.key])}"
+                placeholder="e.g. 72% / Distinction">`
+            : `<textarea name="${field.key}"
+                rows="4">${escape(values[field.key])}</textarea>`}
+        </label>
+      `).join("")}
 
-      ${type === "summative" ? `
-        <label>Summative grade
-          <input name="grade" value="${escape(values.grade)}" placeholder="e.g. 72% / Distinction">
-        </label>` : ""}
-
-      <label>Attach assignment (Word or PDF)
-        <input type="file" name="attachments" accept=".doc,.docx,.pdf" multiple>
-      </label>
-
-      <div class="tools">
-        <button class="primary" type="submit">Save assessment</button>
-        <button class="secondary" id="analyse-feedback" type="button">Copy feedback and open ChatGPT</button>
-      </div>
-
-      ${files.map(file => `
-        <div class="doc-row">
-          <strong>${escape(file.name)}</strong>
-          <div class="tools">
-            ${/\.doc$/i.test(file.name) ? "" : `
-              <button class="secondary" type="button" data-preview-assessment="${escape(file.id)}">Read</button>`}
-            <button class="secondary" type="button" data-attachment="${escape(file.id)}">Download</button>
-          </div>
-        </div>`).join("")}
-
-      <section id="assessment-preview" class="section-gap" hidden></section>
-    </form>`;
+      <button class="primary" type="submit">
+        Save assessment
+      </button>
+    </form>
+  `;
 }
 
-async function previewAssessment(file) {
-  const panel = $("assessment-preview");
-  if (!file || !panel) return;
+/* MY LEARNING JOURNAL */
 
-  releasePreview();
-  panel.hidden = false;
+function journalWorkspace(index) {
+  const entries = data.journal?.[index] || {};
 
-  const heading = document.createElement("h3");
-  heading.textContent = file.name;
+  const weeks = [
+    ...new Set([
+      ...Array.from({ length: 12 }, (_, i) => String(i + 1)),
+      ...Object.keys(entries)
+    ])
+  ].sort((a, b) => Number(a) - Number(b));
 
-  const body = document.createElement("div");
-  body.style.marginTop = "1rem";
-  panel.replaceChildren(heading, body);
+  const selected = String(data.journalWeek?.[index] || "1");
+  const entry = entries[selected] || {};
 
-  if (/\.pdf$/i.test(file.name)) {
-    currentUrl = URL.createObjectURL(file.blob.slice(0, file.blob.size, "application/pdf"));
-    const reader = document.createElement("iframe");
-    reader.className = "reader";
-    reader.style.height = "75vh";
-    reader.title = file.name;
-    reader.src = currentUrl;
-    body.append(reader);
-  } else {
-    body.textContent = "Opening Word document…";
+  const field = (name, label, hint) => `
+    <label>
+      ${label}
+      <textarea
+        name="${name}"
+        rows="4"
+        placeholder="${hint}"
+      >${escape(entry[name])}</textarea>
+    </label>
+  `;
 
-    try {
-      wordPreviewLibrary ||= new Promise((resolve, reject) => {
-        const script = document.createElement("script");
-        script.src = "https://cdn.jsdelivr.net/npm/mammoth@1.13.1/mammoth.browser.min.js";
-        script.onload = () => resolve(window.mammoth);
-        script.onerror = () => {
-          wordPreviewLibrary = undefined;
-          reject(new Error("Word preview unavailable"));
-        };
-        document.head.append(script);
-      });
+  const savedWeeks = Object.keys(entries)
+    .filter(w =>
+      Object.values(entries[w]).some(v => String(v).trim())
+    )
+    .sort((a, b) => Number(a) - Number(b));
 
-      const library = await wordPreviewLibrary;
-      const result = await library.extractRawText({
-        arrayBuffer: await file.blob.arrayBuffer()
-      });
+  return `
+    <section class="panel">
+      <h2>My Learning Journal</h2>
 
-      body.style.whiteSpace = "pre-wrap";
-      body.style.overflowWrap = "anywhere";
-      body.style.lineHeight = "1.65";
-      body.textContent = result.value.trim() || "This document has no readable text.";
-    } catch {
-      body.textContent = "Preview unavailable. You can still download the document.";
-    }
-  }
+      <p class="hint">
+        A personal space to explain what you've learned,
+        reflect on your experience, and develop your own ideas.
+        Saved in this browser.
+      </p>
 
-  if (panel.isConnected && panel.contains(body)) {
-    panel.scrollIntoView({ block: "nearest" });
-  }
+      <label for="journal-week">Choose a week</label>
+
+      <select id="journal-week">
+        ${weeks.map(w => `
+          <option value="${escape(w)}"
+            ${selected === w ? "selected" : ""}>
+            Week ${escape(w)}
+          </option>
+        `).join("")}
+      </select>
+
+      <form
+        id="journal-form"
+        data-week="${escape(selected)}"
+        class="section-gap"
+      >
+
+        ${field(
+          "learned",
+          "What did I learn?",
+          "What are the main ideas I understood this week?"
+        )}
+
+        ${field(
+          "understanding",
+          "My understanding",
+          "Explain the ideas in your own words."
+        )}
+
+        ${field(
+          "experience",
+          "Connection to my experience",
+          "How do these ideas relate to my work in education?"
+        )}
+
+        ${field(
+          "questions",
+          "Questions and further thoughts",
+          "What do I still want to explore or challenge?"
+        )}
+
+        <div class="tools">
+          <button type="submit" class="primary">
+            Save my reflection
+          </button>
+
+          <button type="button"
+                  class="secondary"
+                  id="copy-journal">
+            Copy this reflection
+          </button>
+        </div>
+      </form>
+
+      <h3 class="section-gap">Saved weeks</h3>
+
+      ${savedWeeks.length
+        ? `<div class="doc-list">
+            ${savedWeeks.map(w => `
+              <div class="doc-row">
+                <strong>Week ${escape(w)}</strong>
+                <button
+                  type="button"
+                  class="secondary"
+                  data-journal-week="${escape(w)}">
+                  Open reflection
+                </button>
+              </div>
+            `).join("")}
+          </div>`
+        : '<p class="hint">No reflections saved yet. Start with Week 1.</p>'}
+    </section>
+  `;
 }
 
-async function analyseFeedback(form) {
-  const feedback = form.elements.feedback.value.trim();
-  if (!feedback) {
-    notify("Add feedback before requesting an analysis.");
-    return;
-  }
-
-  const prompt = [
-    `Module: ${modules[moduleIndex]}`,
-    `Assessment: ${form.dataset.type}`,
-    "Analyse this tutor feedback in Azerbaijani. Keep key terms in English. Identify the strengths, explain what I need to improve, and give me a prioritised revision checklist. Use only the feedback below.",
-    "",
-    feedback
-  ].join("\n");
-
-  try {
-    await navigator.clipboard.writeText(prompt);
-    window.open("https://chatgpt.com/", "_blank", "noopener");
-    notify("Feedback copied. Paste it into ChatGPT.");
-  } catch {
-    const panel = $("assessment-preview");
-    if (!panel) return;
-
-    releasePreview();
-    const field = document.createElement("textarea");
-    field.value = prompt;
-    field.readOnly = true;
-    field.rows = 10;
-    field.setAttribute("aria-label", "Feedback analysis prompt");
-
-    const link = document.createElement("a");
-    link.href = "https://chatgpt.com/";
-    link.target = "_blank";
-    link.rel = "noopener";
-    link.className = "secondary";
-    link.textContent = "Open ChatGPT";
-
-    panel.hidden = false;
-    panel.replaceChildren(field, link);
-    field.focus();
-    field.select();
-  }
-}
+/* READING WORKSPACE */
 
 function readingWorkspace(doc) {
   const note = data.notes?.[doc.id] || {};
-  let source;
 
-  if (doc.id === "sample") {
-    source = `
+  const source = doc.id === "sample"
+    ? `
       <article class="sample">
         <span class="pill">Sample reading</span>
         <h3>Organisational Culture</h3>
-        <p>School culture influences what colleagues discuss, which practices they repeat and how they respond to change. Compare what leaders say they value with what staff do in everyday routines.</p>
-        <p>What evidence would show that an improvement has become part of the school’s routines?</p>
-      </article>`;
-  } else {
-    currentUrl = URL.createObjectURL(doc.blob);
-    source = `
+        <p>
+          School culture influences what colleagues discuss,
+          which practices they repeat and how they respond to change.
+          To examine a change critically, compare what leaders say
+          they value with what staff do in everyday routines.
+        </p>
+        <p>
+          Study question: What evidence would show that an
+          improvement has become part of the school's routines?
+        </p>
+      </article>
+    `
+    : (
+      currentUrl = URL.createObjectURL(doc.blob),
+      `
       <div class="tools">
-        <a class="secondary" href="${currentUrl}" target="_blank" rel="noopener">Open PDF in new tab</a>
+        <a class="secondary"
+           href="${currentUrl}"
+           target="_blank"
+           rel="noopener">
+          Open PDF in new tab
+        </a>
       </div>
-      <iframe class="reader" src="${currentUrl}" title="${escape(doc.title)} PDF"></iframe>`;
-  }
+
+      <iframe class="reader"
+              src="${currentUrl}"
+              title="${escape(doc.title)} PDF"></iframe>
+      `
+    );
 
   return `
     <div class="panes">
       <section class="panel">
         <h2>Reading workspace</h2>
+
         <p><strong>${escape(doc.title)}</strong></p>
         <p class="hint">${escape(modules[doc.module])}</p>
+
         ${source}
 
-        <form id="note-form" data-id="${escape(doc.id)}" class="section-gap">
+        <form id="note-form"
+              data-id="${escape(doc.id)}"
+              class="section-gap">
+
           <h3>My notes</h3>
-          <label>Page or section
-            <input name="page" value="${escape(note.page)}" placeholder="e.g. p. 42">
+
+          <label>
+            Page or section
+            <input name="page"
+                   value="${escape(note.page)}"
+                   placeholder="e.g. p. 42">
           </label>
-          <label>My reading notes
-            <textarea name="text" rows="4">${escape(note.text)}</textarea>
+
+          <label>
+            My reading notes
+            <textarea name="text"
+                      rows="4">${escape(note.text)}</textarea>
           </label>
-          <button class="primary" type="submit">Save note</button>
+
+          <button class="primary" type="submit">
+            Save note
+          </button>
         </form>
       </section>
 
       <aside class="panel">
         <h2>AI Study Assistant</h2>
-        <p class="hint">Paste a short excerpt to prepare a prompt for ChatGPT.</p>
-        <label>Excerpt
-          <textarea id="excerpt" rows="4" placeholder="Paste an excerpt from the reading"></textarea>
+
+        <p class="hint">
+          Prompt builder preview. Paste a short excerpt
+          to prepare a prompt for ChatGPT.
+        </p>
+
+        <label>
+          Excerpt
+          <textarea id="excerpt"
+                    rows="4"
+                    placeholder="Paste an excerpt from the reading"></textarea>
         </label>
+
         <div class="actions">
-          <button class="secondary" data-prompt="Explain the excerpt in simple English.">Explain in simple English</button>
-          <button class="secondary" data-prompt="Explain the excerpt in Azerbaijani. Keep key terms in English.">Explain in Azerbaijani</button>
-          <button class="secondary" data-prompt="Connect the excerpt to school leadership and suggest a reflection question.">Connect this to school leadership</button>
+          <button class="secondary"
+            data-prompt="Explain the excerpt in simple English.">
+            Explain in simple English
+          </button>
+
+          <button class="secondary"
+            data-prompt="Explain the excerpt in Azerbaijani. Keep key terms in English.">
+            Explain in Azerbaijani
+          </button>
+
+          <button class="secondary"
+            data-prompt="Connect the excerpt to school leadership and suggest a reflection question.">
+            Connect this to school leadership
+          </button>
         </div>
-        <label>Prompt<textarea id="prompt-output" rows="5" readonly></textarea></label>
+
+        <label>
+          Prompt
+          <textarea id="prompt-output"
+                    rows="5"
+                    readonly></textarea>
+        </label>
+
         <div class="tools">
-          <button class="secondary" id="copy-prompt" type="button">Copy prompt</button>
-          <a class="secondary" href="https://chatgpt.com/" target="_blank" rel="noopener">Open ChatGPT</a>
+          <button class="secondary"
+                  id="copy-prompt"
+                  type="button">
+            Copy prompt
+          </button>
+
+          <a class="secondary"
+             href="https://chatgpt.com/"
+             target="_blank"
+             rel="noopener">
+            Open ChatGPT
+          </a>
         </div>
       </aside>
-    </div>`;
+    </div>
+  `;
 }
 
+/* MAIN PAGE RENDER */
+
 function render() {
-  releasePreview();
+  if (currentUrl) {
+    URL.revokeObjectURL(currentUrl);
+    currentUrl = "";
+  }
 
   const [route, param] = location.hash.slice(1).split("/");
-  const activeHash = location.hash || "#overview";
 
   document.querySelectorAll(".sidebar nav a").forEach(link => {
-    if (activeHash === link.getAttribute("href")) {
+    if ((location.hash || "#overview") === link.getAttribute("href")) {
       link.setAttribute("aria-current", "page");
     } else {
       link.removeAttribute("aria-current");
@@ -345,97 +486,180 @@ function render() {
   let title = "My Study Workspace";
   let html;
 
-  if (route === "module" && /^\d+$/.test(param || "") && modules[Number(param)]) {
-    moduleIndex = Number(param);
+  if (route === "module" && Object.hasOwn(modules, param)) {
+    moduleIndex = +param;
     title = modules[moduleIndex];
 
-    html = '<div class="tabs" aria-label="Module sections">' + tabs.map((label, index) =>
-      `<button type="button" data-tab="${index}" aria-pressed="${index === tabIndex}">${label}</button>`
-    ).join("") + '</div>';
+    html = `
+      <div class="tabs" aria-label="Module sections">
+        ${tabs.map((label, i) => `
+          <button
+            type="button"
+            data-tab="${i}"
+            aria-pressed="${i === tabIndex}">
+            ${label}
+          </button>
+        `).join("")}
+      </div>
+    `;
 
     html += tabIndex === 0
-      ? '<section class="panel"><h2>Module readings</h2>' +
-        readingList(docs.filter(doc => doc.module === moduleIndex)) + '</section>'
-      : assignmentForm(moduleIndex, tabIndex === 1 ? "formative" : "summative");
+      ? `<section class="panel">
+          <h2>Module readings</h2>
+          ${readingList(
+            docs.filter(doc => doc.module === moduleIndex),
+            true
+          )}
+        </section>`
+      : tabIndex === 3
+        ? journalWorkspace(moduleIndex)
+        : assignmentForm(
+            moduleIndex,
+            tabIndex === 1 ? "formative" : "summative"
+          );
+
   } else if (route === "library") {
     title = "My Library";
-    html = modules.map((name, index) => {
-      const readings = docs.filter(doc => doc.module === index);
-      return `
-        <details class="panel section-gap"${readings.length ? " open" : ""}>
-          <summary><strong>${escape(name)}</strong> · ${readings.length} PDF</summary>
-          ${readingList(readings)}
-        </details>`;
-    }).join("");
+
+    html = `
+      <section class="panel">
+        <h2>All PDFs</h2>
+        ${readingList(docs)}
+      </section>
+    `;
+
   } else if (route === "notes") {
     title = "My Notes";
-    const noted = [sample, ...docs].filter(doc => data.notes?.[doc.id]?.text?.trim());
 
-    html = '<section class="panel"><h2>Reading notes</h2>' + (noted.length
-      ? noted.map(doc => `
-        <section class="doc-row">
-          <div>
-            <h3>${escape(doc.title)}</h3>
-            <p class="hint">${escape(data.notes[doc.id].page)} · ${escape(modules[doc.module])}</p>
-            <p>${escape(data.notes[doc.id].text)}</p>
-          </div>
-          <a class="secondary" href="#read/${encodeURIComponent(doc.id)}">Open reading</a>
-        </section>`).join("")
-      : '<p class="hint">Open a reading and save a note to see it here.</p>'
-    ) + '</section>';
+    const noted = [sample, ...docs].filter(doc =>
+      data.notes?.[doc.id]?.text?.trim()
+    );
+
+    html = `
+      <section class="panel">
+        <h2>Reading notes</h2>
+
+        ${noted.length
+          ? noted.map(doc => `
+              <section class="doc-row">
+                <div>
+                  <h3>${escape(doc.title)}</h3>
+                  <p class="hint">
+                    ${escape(data.notes[doc.id].page)} ·
+                    ${escape(modules[doc.module])}
+                  </p>
+                  <p>${escape(data.notes[doc.id].text)}</p>
+                </div>
+
+                <a class="secondary"
+                   href="#read/${encodeURIComponent(doc.id)}">
+                  Open reading
+                </a>
+              </section>
+            `).join("")
+          : '<p class="hint">Open a reading and save a note to see it here.</p>'}
+      </section>
+    `;
+
   } else if (route === "assignments") {
     title = "Assignments";
-    html = '<div class="module-grid">' + modules.map((name, index) => `
-      <article class="module-card">
-        <h3>${escape(name)}</h3>
-        <p class="hint">${data.summative?.[index]?.grade
-          ? "Summative grade: " + escape(data.summative[index].grade)
-          : "No grade recorded"}</p>
-        <a class="secondary" data-assignment href="#module/${index}">View assessments</a>
-      </article>`).join("") + '</div>';
+
+    html = `
+      <div class="module-grid">
+        ${modules.map((name, index) => `
+          <article class="module-card">
+            <h3>${escape(name)}</h3>
+
+            <p class="hint">
+              ${data.summative?.[index]?.grade
+                ? "Summative grade: " +
+                  escape(data.summative[index].grade)
+                : "No grade recorded"}
+            </p>
+
+            <a class="secondary"
+               data-assignment="${index}"
+               href="#module/${index}">
+              View assessments
+            </a>
+          </article>
+        `).join("")}
+      </div>
+    `;
+
   } else if (route === "read") {
-    const doc = [sample, ...docs].find(item => encodeURIComponent(item.id) === param);
+    const doc = [sample, ...docs].find(item => item.id === param);
+
     if (doc) {
       moduleIndex = doc.module;
       title = doc.title;
       html = readingWorkspace(doc);
     } else {
-      html = '<section class="panel"><h2>Reading unavailable</h2><p class="hint">Open this PDF in the browser where it was added.</p></section>';
+      html = `
+        <section class="panel">
+          <h2>Reading unavailable</h2>
+          <p class="hint">
+            PDFs are available in the browser where they were added.
+          </p>
+        </section>
+      `;
     }
+
   } else {
     moduleIndex = 0;
+
     html = `
       <section class="hero">
         <div>
-          <p class="eyebrow">MA Education Leadership and Management</p>
+          <p class="eyebrow">
+            MA Education Leadership and Management
+          </p>
           <h2>Leading in a Complex World</h2>
-          <a class="button" href="#module/0">Open current module</a>
+          <a class="button" href="#module/0">
+            Open current module
+          </a>
         </div>
       </section>
+
       ${readingWorkspace(sample)}
+
       <section class="section-gap">
         <h2>All modules</h2>
-        <div class="module-grid">${modules.map((name, index) => `
-          <a class="module-card" href="#module/${index}">
-            <h3>${escape(name)}</h3>
-            <p class="hint">${docs.filter(doc => doc.module === index).length} PDFs · Assessments</p>
-          </a>`).join("")}
+
+        <div class="module-grid">
+          ${modules.map((name, index) => `
+            <a class="module-card" href="#module/${index}">
+              <h3>${escape(name)}</h3>
+              <p class="hint">
+                ${docs.filter(doc => doc.module === index).length}
+                PDFs · Assessments
+              </p>
+            </a>
+          `).join("")}
         </div>
-      </section>`;
+      </section>
+    `;
   }
 
   $("view-title").textContent = title;
   $("content").innerHTML = html;
 }
 
-const nav = $("module-links");
-nav.innerHTML = modules.map((name, index) =>
-  `<a href="#module/${index}">${escape(name)}</a>`
-).join("");
+/* NAVIGATION */
 
-$("upload-module").innerHTML = modules.map((name, index) =>
-  `<option value="${index}">${escape(name)}</option>`
-).join("");
+const nav = $("module-links");
+
+nav.innerHTML = modules.map((name, index) => `
+  <a href="#module/${index}">
+    ${escape(name)}
+  </a>
+`).join("");
+
+$("upload-module").innerHTML = modules.map((name, index) => `
+  <option value="${index}">
+    ${escape(name)}
+  </option>
+`).join("");
 
 $("add-pdf").addEventListener("click", () => {
   $("upload-module").value = moduleIndex;
@@ -443,7 +667,11 @@ $("add-pdf").addEventListener("click", () => {
   $("upload-dialog").showModal();
 });
 
-$("close-upload").addEventListener("click", () => $("upload-dialog").close());
+$("close-upload").addEventListener("click", () => {
+  $("upload-dialog").close();
+});
+
+/* PDF UPLOAD */
 
 $("upload-form").addEventListener("submit", async event => {
   event.preventDefault();
@@ -452,16 +680,17 @@ $("upload-form").addEventListener("submit", async event => {
   const values = new FormData(form);
   const file = values.get("pdf");
 
-  if (!file?.size || !/\.pdf$/i.test(file.name)) {
+  if (!file.size || !file.name.toLowerCase().endsWith(".pdf")) {
     $("upload-status").textContent = "Select a PDF file.";
     return;
   }
 
   const doc = {
     id: crypto.randomUUID(),
-    title: values.get("title").trim() || file.name.replace(/\.pdf$/i, ""),
+    title: values.get("title").trim() ||
+      file.name.replace(/\.pdf$/i, ""),
     topic: values.get("topic").trim(),
-    module: Number($("upload-module").value),
+    module: +$("upload-module").value,
     blob: file.slice(0, file.size, "application/pdf")
   };
 
@@ -470,119 +699,130 @@ $("upload-form").addEventListener("submit", async event => {
 
   try {
     await pdfStore("readwrite", store => store.put(doc));
+
     docs.push(doc);
     form.reset();
     $("upload-dialog").close();
-    location.hash = "#read/" + encodeURIComponent(doc.id);
+
+    location.hash = "#read/" + doc.id;
+
     notify("PDF added to " + modules[doc.module] + ".");
   } catch {
-    $("upload-status").textContent = "Couldn't save the PDF in this browser.";
+    $("upload-status").textContent =
+      "Couldn't save the PDF in this browser.";
   } finally {
     submit.disabled = false;
   }
 });
 
-$("content").addEventListener("submit", async event => {
+/* SAVE ASSESSMENTS, NOTES AND JOURNAL */
+
+$("content").addEventListener("submit", event => {
   const form = event.target;
-  if (form.id !== "assessment-form" && form.id !== "note-form") return;
+
+  if (
+    form.id !== "assessment-form" &&
+    form.id !== "note-form" &&
+    form.id !== "journal-form"
+  ) {
+    return;
+  }
+
   event.preventDefault();
 
-  const values = new FormData(form);
+  const input = Object.fromEntries(new FormData(form));
 
-  if (form.id === "note-form") {
-    (data.notes ||= {})[form.dataset.id] = Object.fromEntries(values);
-    save();
-    return;
+  if (form.id === "journal-form") {
+    ((data.journal ||= {})[moduleIndex] ||= {})[form.dataset.week] =
+      input;
+  } else if (form.id === "note-form") {
+    (data.notes ||= {})[form.dataset.id] = input;
+  } else {
+    (data[form.dataset.type] ||= {})[moduleIndex] = input;
   }
 
-  const index = moduleIndex;
-  const type = form.dataset.type;
-  const files = values.getAll("attachments").filter(file => file.name);
-
-  if (files.some(file => !file.size || !/\.(docx?|pdf)$/i.test(file.name))) {
-    notify("Choose non-empty Word or PDF files.");
-    return;
-  }
-
-  values.delete("attachments");
-
-  if (files.length) {
-    const records = files.map(file => ({
-      id: crypto.randomUUID(),
-      module: index,
-      assessmentType: type,
-      name: file.name,
-      blob: file
-    }));
-
-    const submit = form.querySelector('[type="submit"]');
-    submit.disabled = true;
-
-    try {
-      await pdfStore("readwrite", store => records.map(record => store.put(record)).at(-1));
-      assessmentFiles.push(...records);
-    } catch {
-      notify("Couldn't save the attachments in this browser.");
-      return;
-    } finally {
-      submit.disabled = false;
-    }
-  }
-
-  (data[type] ||= {})[index] = Object.fromEntries(values);
   save();
-  if (files.length && form.isConnected) render();
+
+  if (form.id === "journal-form") render();
 });
+
+/* SELECT JOURNAL WEEK */
+
+$("content").addEventListener("change", event => {
+  if (event.target.id !== "journal-week") return;
+
+  (data.journalWeek ||= {})[moduleIndex] = event.target.value;
+
+  save();
+  render();
+});
+
+/* BUTTON ACTIONS */
 
 $("content").addEventListener("click", async event => {
   const target = event.target.closest("button,a");
   if (!target) return;
 
-  if (target.dataset.previewAssessment) {
-    const file = assessmentFiles.find(item => item.id === target.dataset.previewAssessment);
-    await previewAssessment(file);
-    return;
-  }
-
-  if (target.dataset.attachment) {
-    const file = assessmentFiles.find(item => item.id === target.dataset.attachment);
-    if (!file) return;
-
-    const url = URL.createObjectURL(file.blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = file.name;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    return;
-  }
-
-  if (target.id === "analyse-feedback") {
-    await analyseFeedback(target.closest("form"));
-    return;
-  }
-
   if (target.dataset.tab !== undefined) {
-    tabIndex = Number(target.dataset.tab);
+    tabIndex = +target.dataset.tab;
     render();
   }
 
-  if (target.dataset.assignment !== undefined) tabIndex = 2;
+  if (target.dataset.assignment !== undefined) {
+    tabIndex = 2;
+  }
 
-  if (target.matches('a[href^="#module/"]') && target.dataset.assignment === undefined) {
-    tabIndex = 0;
+  if (target.dataset.journalWeek !== undefined) {
+    (data.journalWeek ||= {})[moduleIndex] =
+      target.dataset.journalWeek;
+
+    save();
+    render();
+  }
+
+  if (target.id === "copy-journal") {
+    const week = data.journalWeek?.[moduleIndex] || "1";
+    const entry = data.journal?.[moduleIndex]?.[week] || {};
+
+    const value = `
+Module: ${modules[moduleIndex]}
+Week ${week}
+
+What did I learn?
+${entry.learned || ""}
+
+My understanding
+${entry.understanding || ""}
+
+Connection to my experience
+${entry.experience || ""}
+
+Questions and further thoughts
+${entry.questions || ""}
+    `.trim();
+
+    try {
+      await navigator.clipboard.writeText(value);
+      notify("Reflection copied.");
+    } catch {
+      notify("Copy unavailable. Save your notes first.");
+    }
   }
 
   if (target.dataset.prompt) {
     const excerpt = $("excerpt").value.trim();
-    $("prompt-output").value = [
-      `Module: ${modules[moduleIndex]}`,
-      target.dataset.prompt,
-      "Use only the excerpt for claims about the reading. Flag anything that cannot be grounded.",
-      "",
-      "Excerpt:",
-      excerpt || "[Paste the relevant excerpt here.]"
-    ].join("\n");
+
+    $("prompt-output").value = `
+Module: ${modules[moduleIndex]}
+
+${target.dataset.prompt}
+
+Use only the excerpt for claims about the reading.
+Flag anything that cannot be grounded.
+
+Excerpt:
+${excerpt || "[Paste the relevant excerpt here.]"}
+    `.trim();
   }
 
   if (target.id === "copy-prompt") {
@@ -604,21 +844,19 @@ $("content").addEventListener("click", async event => {
   }
 });
 
-nav.addEventListener("click", event => {
-  const link = event.target.closest("a");
-  if (!link) return;
-
+nav.addEventListener("click", () => {
   tabIndex = 0;
-  if (link.getAttribute("href") === location.hash) render();
 });
 
 window.addEventListener("hashchange", render);
+
 render();
 
 pdfStore("readonly", store => store.getAll())
   .then(saved => {
-    docs = saved.filter(item => !item.assessmentType);
-    assessmentFiles = saved.filter(item => item.assessmentType);
+    docs = saved;
     render();
   })
-  .catch(() => notify("PDF storage is unavailable in this browser."));
+  .catch(() =>
+    notify("PDF storage is unavailable in this browser.")
+  );
