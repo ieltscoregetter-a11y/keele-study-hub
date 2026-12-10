@@ -4,3 +4,19 @@
 .hero::before {
   background-position: center 22%;
 }
+.reading-week {
+  margin-top: 20px;
+}
+
+.reading-week h3 {
+  color: var(--wine);
+}
+
+.doc-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.doc-row .secondary {
+  white-space: nowrap;
+}
