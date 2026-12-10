@@ -860,3 +860,249 @@ pdfStore("readonly", store => store.getAll())
   .catch(() =>
     notify("PDF storage is unavailable in this browser.")
   );
+
+/* MY LEARNING JOURNAL – VISUAL UPGRADE */
+
+const originalJournalRender = render;
+
+render = function () {
+  originalJournalRender();
+  enhanceLearningJournal();
+};
+
+function enhanceLearningJournal() {
+  const form = document.getElementById("journal-form");
+  if (!form) return;
+
+  if (!document.getElementById("journal-upgrade-css")) {
+    const styles = document.createElement("style");
+    styles.id = "journal-upgrade-css";
+
+    styles.textContent = `
+      .journal-hero {
+        background: linear-gradient(115deg, #401827, #704050);
+        color: white;
+        border-radius: 17px;
+        padding: 28px;
+        margin-bottom: 23px;
+      }
+      .journal-hero h2 {
+        color: white;
+        margin: 8px 0;
+        font-size: 29px;
+      }
+      .journal-hero p {
+        color: #f4e2e9;
+        margin: 0;
+        max-width: 720px;
+      }
+      .journal-eyebrow {
+        letter-spacing: 2px;
+        text-transform: uppercase;
+        font-size: 12px;
+        font-weight: 700;
+        color: #eec99a;
+      }
+      .journal-stats {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin-top: 20px;
+      }
+      .journal-stat {
+        background: #ffffff1e;
+        border: 1px solid #ffffff2f;
+        border-radius: 12px;
+        padding: 11px 17px;
+        font-weight: 600;
+      }
+      .journal-weeks {
+        display: grid;
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        gap: 8px;
+        margin: 12px 0 24px;
+      }
+      .journal-week-btn {
+        border: 1px solid #dbcbd0;
+        background: #fff8f8;
+        color: #572337;
+        border-radius: 11px;
+        padding: 13px 6px;
+        cursor: pointer;
+        font-weight: 700;
+        text-align: center;
+      }
+      .journal-week-btn.active {
+        background: #572337;
+        color: white;
+        border-color: #572337;
+      }
+      .journal-week-btn.saved:not(.active) {
+        border-color: #ae865b;
+        background: #fff6e8;
+      }
+      .journal-week-btn small {
+        display: block;
+        font-size: 10px;
+        font-weight: 400;
+        margin-top: 3px;
+        opacity: .85;
+      }
+      .journal-section-heading {
+        color: #64283c;
+        margin: 20px 0 6px;
+      }
+      #journal-form {
+        background: #fcf8f6;
+        border: 1px solid #ebdfe0;
+        border-radius: 16px;
+        padding: 22px;
+      }
+      #journal-form textarea,
+      #journal-form input {
+        background: white;
+      }
+      #journal-form label {
+        display: block;
+        margin-bottom: 17px;
+      }
+      .journal-context {
+        background: #fff7e9;
+        border-left: 4px solid #bf955c;
+        padding: 13px 16px;
+        border-radius: 8px;
+        margin: 12px 0 21px;
+        color: #644d3e;
+      }
+      @media(max-width:700px) {
+        .journal-weeks {
+          grid-template-columns: repeat(3, 1fr);
+        }
+        .journal-hero {
+          padding: 19px;
+        }
+        #journal-form {
+          padding: 14px;
+        }
+      }
+    `;
+
+    document.head.appendChild(styles);
+  }
+
+  const journal = data.journal?.[moduleIndex] || {};
+  const week = String(data.journalWeek?.[moduleIndex] || "1");
+  const entry = journal[week] || {};
+
+  const saved = Object.keys(journal).filter(w =>
+    Object.values(journal[w] || {}).some(v =>
+      String(v || "").trim()
+    )
+  );
+
+  const panel = form.closest(".panel");
+  const h2 = panel?.querySelector("h2");
+  if (!panel || !h2) return;
+
+  const hero = document.createElement("div");
+  hero.className = "journal-hero";
+
+  hero.innerHTML = `
+    <div class="journal-eyebrow">My academic portfolio</div>
+    <h2>My Learning Journal</h2>
+    <p>Capture what you understand, challenge your assumptions
+    and connect leadership theories to your own practice.</p>
+    <div class="journal-stats">
+      <div class="journal-stat">
+        📚 ${escape(modules[moduleIndex])}
+      </div>
+      <div class="journal-stat">
+        ✍️ ${saved.length} saved weeks
+      </div>
+    </div>
+  `;
+
+  panel.insertBefore(hero, h2);
+  h2.remove();
+
+  const intro = panel.querySelector(".hint");
+  if (intro) intro.remove();
+
+  const weekLabel = panel.querySelector(
+    'label[for="journal-week"]'
+  );
+  const weekSelect = document.getElementById("journal-week");
+
+  const weeks = document.createElement("div");
+  weeks.className = "journal-weeks";
+
+  weeks.innerHTML = Array.from({length:12}, (_, i) => {
+    const w = String(i + 1);
+    const hasNote = saved.includes(w);
+
+    return `
+      <button type="button"
+        class="journal-week-btn
+        ${w === week ? "active" : ""}
+        ${hasNote ? "saved" : ""}"
+        data-journal-week="${w}">
+        Week ${w}
+        <small>${hasNote ? "Saved" : "New notes"}</small>
+      </button>
+    `;
+  }).join("");
+
+  if (weekSelect) {
+    weekSelect.insertAdjacentElement("afterend", weeks);
+    weekSelect.style.display = "none";
+  }
+
+  if (weekLabel) {
+    weekLabel.style.display = "none";
+  }
+
+  const topic = document.createElement("div");
+
+  topic.innerHTML = `
+    <h3 class="journal-section-heading">
+      Week ${escape(week)} · My learning
+    </h3>
+    <div class="journal-context">
+      Write in your own words.
+      Your notes stay in this browser.
+    </div>
+    <label>
+      Weekly topic
+      <input type="text" name="topic" maxlength="160"
+        placeholder="e.g. Power and authority"
+        value="${escape(entry.topic || "")}">
+    </label>
+  `;
+
+  form.prepend(...Array.from(topic.children));
+
+  const extra = document.createElement("div");
+
+  extra.innerHTML = `
+    <label>
+      My key takeaways
+      <textarea name="takeaways" rows="3"
+        placeholder="Three important ideas I want to remember..."
+      >${escape(entry.takeaways || "")}</textarea>
+    </label>
+    <label>
+      How will I apply this?
+      <textarea name="action" rows="3"
+        placeholder="One practical step I can take in my work..."
+      >${escape(entry.action || "")}</textarea>
+    </label>
+  `;
+
+  const controls = form.querySelector(".tools");
+
+  if (controls) {
+    controls.before(...Array.from(extra.children));
+  }
+}
+
+enhanceLearningJournal();
