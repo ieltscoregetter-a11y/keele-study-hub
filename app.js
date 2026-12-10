@@ -39,6 +39,7 @@ const escape = value => String(value ?? "").replace(/[&<>"']/g, character =>
 );
 
 let docs = [];
+let assessmentFiles = [];
 let data = {};
 let moduleIndex = 0;
 let tabIndex = 0;
@@ -153,7 +154,14 @@ function assignmentForm(index, type) {
         ? `<input name="${field.key}" value="${escape(values[field.key])}" placeholder="e.g. 72% / Distinction">`
         : `<textarea name="${field.key}" rows="4">${escape(values[field.key])}</textarea>`
       }</label>`).join("")}
-      <button class="primary" type="submit">Save assessment</button>
+     <label>Attach assignment (Word or PDF)
+      <input type="file" name="attachments" accept=".doc,.docx,.pdf" multiple>
+    </label>
+    <div class="tools">${assessmentFiles
+      .filter(file => file.module === index && file.assessmentType === type)
+      .map(file => `<button class="secondary" type="button" data-attachment="${escape(file.id)}">Download ${escape(file.name)}</button>`)
+      .join("")}</div>
+    <button class="primary" type="submit">Save assessment</button>
     </form>`;
 }
 
@@ -364,26 +372,73 @@ $("upload-form").addEventListener("submit", async event => {
   }
 });
 
-$("content").addEventListener("submit", event => {
+$("content").addEventListener("submit", async event => {
   const form = event.target;
   if (form.id !== "assessment-form" && form.id !== "note-form") return;
-
   event.preventDefault();
-  const input = Object.fromEntries(new FormData(form));
+
+  const values = new FormData(form);
 
   if (form.id === "note-form") {
-    (data.notes ||= {})[form.dataset.id] = input;
-  } else {
-    (data[form.dataset.type] ||= {})[moduleIndex] = input;
+    (data.notes ||= {})[form.dataset.id] = Object.fromEntries(values);
+    save();
+    return;
   }
 
+  const index = moduleIndex;
+  const type = form.dataset.type;
+  const files = values.getAll("attachments").filter(file => file.name);
+
+  if (files.some(file => !file.size || !/\.(docx?|pdf)$/i.test(file.name))) {
+    notify("Choose non-empty Word or PDF files.");
+    return;
+  }
+
+  values.delete("attachments");
+
+  if (files.length) {
+    const records = files.map(file => ({
+      id: crypto.randomUUID(),
+      module: index,
+      assessmentType: type,
+      name: file.name,
+      blob: file
+    }));
+
+    const submit = form.querySelector('[type="submit"]');
+    submit.disabled = true;
+
+    try {
+      await pdfStore("readwrite", store => records.map(record => store.put(record)).at(-1));
+      assessmentFiles.push(...records);
+    } catch {
+      notify("Couldn't save the attachments in this browser.");
+      return;
+    } finally {
+      submit.disabled = false;
+    }
+  }
+
+  (data[type] ||= {})[index] = Object.fromEntries(values);
   save();
+  if (files.length && form.isConnected) render();
 });
 
 $("content").addEventListener("click", async event => {
   const target = event.target.closest("button,a");
   if (!target) return;
+  if (target.dataset.attachment) {
+    const file = assessmentFiles.find(item => item.id === target.dataset.attachment);
+    if (!file) return;
 
+    const url = URL.createObjectURL(file.blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = file.name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return;
+  }
   if (target.dataset.tab !== undefined) {
     tabIndex = Number(target.dataset.tab);
     render();
@@ -423,7 +478,8 @@ render();
 
 pdfStore("readonly", store => store.getAll())
   .then(saved => {
-    docs = saved;
+    docs = saved.filter(item => !item.assessmentType);
+    assessmentFiles = saved.filter(item => item.assessmentType);
     render();
   })
   .catch(() => notify("PDF storage is unavailable in this browser."));
